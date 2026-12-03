@@ -87,7 +87,7 @@
             ${remote ? `<a class="side-link" href="${esc(DB.admin.storeUrl(DB.admin.store().slug))}#shop" target="_blank" rel="noopener">查看我的商店 ↗</a>
             <a class="side-link" href="#admin/stores">我的商店${DB.admin.stores().length > 1 ? `（${DB.admin.stores().length}）` : ""}・開新店</a>
             ${DB.admin.isPlatform() ? `<a class="side-link" href="#platform">平台總控台</a>` : ""}` : ""}
-            <div>${remote ? "v0.61 · 資料庫已連線" : "v0.61 · 離線示範版"}</div>
+            <div>${remote ? "v0.62 · 資料庫已連線" : "v0.62 · 離線示範版"}</div>
             ${DB.admin.user() ? `<div class="side-user">${esc(DB.admin.user().email)}${remote ? `<span class="small muted">・${DB.admin.me().role === "owner" ? "店主" : "員工"}</span>` : ""}</div>` : ""}
             ${remote ? `<button class="btn btn-sm btn-ghost" id="side-logout" type="button">登出</button>` : ""}
           </div>
@@ -515,7 +515,7 @@
     svg.addEventListener("click", e => { const el = e.target.closest(".hit"); if (el) show(el); });
     svg.addEventListener("mouseleave", () => { tip.hidden = true; svg.querySelectorAll(".hit.is-on").forEach(x => x.classList.remove("is-on")); });
   }
-  function exportReport(R) {
+  function reportSheets(R) {
     const S = R.summary, n = { type: "number" };
     const sheets = [
       { name: "摘要", columns: [{ header: "項目", width: 16 }, Object.assign({ header: "數值", width: 14 }, n)], rows: [
@@ -535,15 +535,17 @@
       { name: "進貨", columns: [{ header: "供應商", width: 22 }, Object.assign({ header: "件數" }, n), Object.assign({ header: "金額" }, n)],
         rows: R.purchases.bySupplier.map(x => [x.name || "（未指定）", x.units, x.amount]) },
     ];
-    download(XLSX.build(sheets), `報表_${R.from}_${R.to}.xlsx`);
+    return sheets;
+  }
+  function exportReport(R) {
+    download(XLSX.build(reportSheets(R)), `報表_${R.from}_${R.to}.xlsx`);
     toast("已匯出報表");
   }
   function exportReportPdf(R) {
-    const S=R.summary, rows=R.products.slice(0,30).map((x,i)=>[i+1,x.name,x.qty,x.orders,money(x.sales),money(x.sales-x.cost)]);
-    printTablePdf(`營運報表_${R.from}_${R.to}`,`營運報表`,[
-      ["期間",`${R.from} ～ ${R.to}`],["營收",money(S.revenue)],["訂單",`${S.orders} 筆`],["銷售件數",`${S.units} 件`],
-      ["毛利",money(S.gross)],["平均客單",money(S.orders?S.revenue/S.orders:0)],["退款",money((R.refunds||{}).amount||0)],["進貨花費",money(R.purchases.amount)]
-    ],["#","熱銷商品","件數","訂單數","銷售額","毛利"],rows);
+    const store=DB.settings.get().name||'商店';
+    const html=reportSheets(R).map(sheet=>`<section class="pdoc pdoc-report"><header class="pd-head"><div><div class="pd-store">${esc(store)}</div><div class="pd-small">營運報表・${esc(R.from)} ～ ${esc(R.to)}</div></div><h2>${esc(sheet.name)}</h2></header><table class="pd-tbl"><thead><tr>${sheet.columns.map(c=>`<th>${esc(c.header)}</th>`).join('')}</tr></thead><tbody>${sheet.rows.length?sheet.rows.map(row=>`<tr>${sheet.columns.map((_,i)=>`<td>${esc(row[i]==null?'':String(row[i]))}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${sheet.columns.length}">沒有資料</td></tr>`}</tbody></table><footer class="pd-foot">與 Excel 同一份資料・${esc(sheet.name)}</footer></section>`).join('');
+    printDocs(`報表_${R.from}_${R.to}`,html);
+    toast('請在列印視窗選擇「儲存為 PDF」，內容包含 Excel 的全部工作表');
   }
 
   /* ---------- 商店網址、方案（資料庫版） ---------- */
@@ -1522,7 +1524,8 @@
     document.body.classList.add("printing");
     const end = () => { document.body.classList.remove("printing"); document.title = old; box.innerHTML = ""; window.removeEventListener("afterprint", end); };
     window.addEventListener("afterprint", end);
-    setTimeout(() => { window.print(); setTimeout(end, 500); }, 50);
+    // 由 afterprint 清除內容，不能用固定計時器清空尚在預覽的文件。
+    requestAnimationFrame(() => requestAnimationFrame(() => { window.print(); }));
   }
   function printTablePdf(fileTitle,heading,summary,columns,rows){
     const st=DB.settings.get(),generated=new Date().toLocaleString("zh-TW");
